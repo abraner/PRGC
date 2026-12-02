@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Men's League Scorecard</title>
+    <title>{{ card_title }}</title>
     <style>
         body { font-family: Arial, sans-serif; font-size: 11px; color: #222; margin: 16px; }
         h1 { font-size: 18px; margin: 0 0 4px 0; }
@@ -13,9 +13,13 @@
         .card-scroll::-webkit-scrollbar-track { background: #cfd8dc; }
         .card-scroll::-webkit-scrollbar-thumb { background: #0d47a1; border-radius: 6px; }
         .card-track { display: flex; width: 200%; }
+        .card-track.nine-holes { width: 100%; }
+        .card-track.nine-holes table { flex: 0 0 100%; width: 100%; }
         .card-track table { flex: 0 0 50%; width: 50%; border-collapse: collapse; table-layout: fixed; scroll-snap-align: start; scroll-snap-stop: always; }
         th, td { border: 1px solid #bbb; padding: 4px 2px; text-align: center; }
         th.name, td.name { text-align: left; width: 26%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-left: 4px; }
+        a.hole-fix { color: #0d47a1; font-weight: bold; text-decoration: underline; }
+        td a.hole-fix { color: inherit; font-weight: inherit; }
         th.sum, td.sum { font-weight: bold; background: #e8f5e9; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         tbody tr:nth-child(even) td { background: #eeeeee; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         tbody tr:nth-child(even) td.sum { background: #dcedc8; }
@@ -62,25 +66,29 @@
     </script>
     <div class="toolbar">
         <button type="button" onclick="window.print()">Print</button>
-        <a href="{% url 'scorecard:admin_dashboard' %}">Back to Dashboard</a>
+        <a href="{{ back_url }}">{{ back_label }}</a>
     </div>
-    <h1>Men's League Scorecard</h1>
+    <h1>{{ card_title }}</h1>
     {% if golf_round %}
     <p class="when">{{ golf_round.date_played|date:"F j, Y" }}</p>
     {% endif %}
-    <p class="slide-note">Slide for the back nine.</p>
+    {% if not nine_holes %}
+    <p class="slide-note">Slide for the back nine. Tap a hole to correct a score.</p>
+    {% else %}
+    <p class="slide-note">Tap a hole to correct a score.</p>
+    {% endif %}
     <div class="card-scroll">
-    <div class="card-track">
+    <div class="card-track{% if nine_holes %} nine-holes{% endif %}">
     <table>
         <thead>
             <tr>
                 <th class="name">Name</th>
                 {% for number in hole_numbers %}
-                    {% if number <= 9 %}
-                    <th>{{ number }}</th>
+                    {% if nine_holes or number <= 9 %}
+                    <th><a class="hole-fix" href="/play/hole/{{ number }}/?correct=1">{{ number }}</a></th>
                     {% endif %}
                 {% endfor %}
-                <th class="sum">Out</th>
+                <th class="sum">{% if nine_holes %}Total{% else %}Out{% endif %}</th>
             </tr>
         </thead>
         <tbody>
@@ -88,26 +96,27 @@
             <tr>
                 <td class="name">{{ row.name }}</td>
                 {% for score in row.cells %}
-                    {% if forloop.counter <= 9 %}
-                    <td>{% if score %}{{ score }}{% else %}—{% endif %}</td>
+                    {% if nine_holes or forloop.counter <= 9 %}
+                    <td><a class="hole-fix" href="/play/hole/{{ forloop.counter }}/?correct=1">{% if score is not None %}{{ score }}{% else %}—{% endif %}</a></td>
                     {% endif %}
                 {% endfor %}
-                <td class="sum">{% if row.front %}{{ row.front }}{% else %}—{% endif %}</td>
+                <td class="sum">{% if nine_holes %}{% if row.total is not None %}{{ row.total }}{% else %}—{% endif %}{% else %}{% if row.front is not None %}{{ row.front }}{% else %}—{% endif %}{% endif %}</td>
             </tr>
             {% empty %}
             <tr>
-                <td class="name" colspan="11">No men's league hole scores are on file.</td>
+                <td class="name" colspan="11">No hole scores are on file.</td>
             </tr>
             {% endfor %}
         </tbody>
     </table>
+    {% if not nine_holes %}
     <table>
         <thead>
             <tr>
                 <th class="name">Name</th>
                 {% for number in hole_numbers %}
                     {% if number >= 10 %}
-                    <th>{{ number }}</th>
+                    <th><a class="hole-fix" href="/play/hole/{{ number }}/?correct=1">{{ number }}</a></th>
                     {% endif %}
                 {% endfor %}
                 <th class="sum">In</th>
@@ -120,15 +129,16 @@
                 <td class="name">{{ row.name }}</td>
                 {% for score in row.cells %}
                     {% if forloop.counter >= 10 %}
-                    <td>{% if score %}{{ score }}{% else %}—{% endif %}</td>
+                    <td><a class="hole-fix" href="/play/hole/{{ forloop.counter }}/?correct=1">{% if score is not None %}{{ score }}{% else %}—{% endif %}</a></td>
                     {% endif %}
                 {% endfor %}
-                <td class="sum">{% if row.back %}{{ row.back }}{% else %}—{% endif %}</td>
-                <td class="sum">{% if row.total %}{{ row.total }}{% else %}—{% endif %}</td>
+                <td class="sum">{% if row.back is not None %}{{ row.back }}{% else %}—{% endif %}</td>
+                <td class="sum">{% if row.total is not None %}{{ row.total }}{% else %}—{% endif %}</td>
             </tr>
             {% endfor %}
         </tbody>
     </table>
+    {% endif %}
     </div>
     </div>
 </body>

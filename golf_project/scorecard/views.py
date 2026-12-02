@@ -1052,10 +1052,48 @@ def print_ladies_league_handicap(request):
     return _league_handicap_printout(request, 'ladies')
 
 
-def _mens_league_scorecard_round():
-    """The live men's league round, or the latest one that still has hole scores."""
+# Phone turned sideways. 18-hole games show front, back, and total.
+# 9-hole games show the nine holes and a total.
+_LANDSCAPE_SCORECARDS = {
+    '18_HOLE_MENS_LEAGUE': ("Men's League Scorecard", 18, False),
+    '18_GROSS_NET': ("18-Hole Gross/Net Scorecard", 18, False),
+    '18_IND_CHICAGO': ("18-Hole Chicago Scorecard", 18, True),
+    'chicago_points_18': ("18-Hole Chicago Scorecard", 18, True),
+    '9_TEAM_CHICAGO': ("9-Hole Team Chicago Scorecard", 9, True),
+    'team_chicago_points_9': ("9-Hole Team Chicago Scorecard", 9, True),
+    '9_WOMENS_LEAGUE': ("9-Hole Women's League Scorecard", 9, False),
+}
+
+
+def _sum_entered(values):
+    entered = [value for value in values if value is not None]
+    if not entered:
+        return None
+    return sum(entered)
+
+
+def _leaderboard_url_for_format(game_format):
+    """The board a scorekeeper can open for this game. Staff-only pages are not included."""
+    fmt_key = str(game_format or '').strip().lower()
+    if fmt_key == '9_womens_league':
+        return '/leaderboard/?format=9_womens_league'
+    if fmt_key == '9_hole_practice':
+        return '/leaderboard/?format=9_hole_practice'
+    if fmt_key in ('chicago_points_18', '18_ind_chicago'):
+        return '/leaderboard/?format=chicago_points_18'
+    if fmt_key in ('team_chicago_points_9', '9_team_chicago'):
+        return '/leaderboard/?format=9_team_chicago'
+    if fmt_key == '9_hole_scramble':
+        return '/leaderboard/?format=9_hole_scramble'
+    if fmt_key == '18_gross_net':
+        return '/leaderboard/?format=18_gross_net'
+    return '/leaderboard/'
+
+
+def _landscape_scorecard_round():
+    """The live round when it has a sideways card, otherwise the latest men's league card."""
     live = GolfRound.objects.filter(is_active=True).order_by('id').first()
-    if live and str(live.game_format or '') == '18_HOLE_MENS_LEAGUE':
+    if live and str(live.game_format or '').strip() in _LANDSCAPE_SCORECARDS:
         return live
     return (
         GolfRound.objects.filter(
@@ -1069,20 +1107,31 @@ def _mens_league_scorecard_round():
 
 
 def print_mens_league_scorecard(request):
-    """18-hole men's league card: each player's hole scores, front, back, and total."""
+    """Hole-by-hole card for the live round. Turning the phone back returns to that hole."""
     if not request.user.is_authenticated:
         return redirect('/login/')
 
-    golf_round = _mens_league_scorecard_round()
-    hole_numbers = list(range(1, 19))
+    golf_round = _landscape_scorecard_round()
+    card_title, hole_count, chicago_points = _LANDSCAPE_SCORECARDS.get(
+        str(golf_round.game_format or '').strip() if golf_round else '',
+        ("Men's League Scorecard", 18, False),
+    )
+    hole_numbers = list(range(1, hole_count + 1))
     rows = []
     if golf_round:
         by_player = defaultdict(dict)
+        scored_filter = CHICAGO_SCORED if chicago_points else Q(gross_value__gt=0)
         played = HoleScore.objects.filter(
-            round=golf_round, gross_value__gt=0
-        ).select_related('player', 'hole')
+            round=golf_round
+        ).filter(scored_filter).select_related('player', 'hole')
         for score in played:
-            by_player[score.player_id][int(score.hole.hole_number)] = int(score.gross_value)
+            number = int(score.hole.hole_number)
+            if number not in hole_numbers:
+                continue
+            if chicago_points:
+                by_player[score.player_id][number] = chicago_points_entered_on_hole(score)
+            else:
+                by_player[score.player_id][number] = int(score.gross_value)
         players = sorted(
             Player.objects.filter(id__in=by_player.keys()),
             key=_member_last_name_key,
@@ -1090,11 +1139,13 @@ def print_mens_league_scorecard(request):
         for player in players:
             hole_scores = by_player[player.id]
             cells = [hole_scores.get(number) for number in hole_numbers]
-            front_holes = [value for value in cells[:9] if value]
-            back_holes = [value for value in cells[9:] if value]
-            front = sum(front_holes) if front_holes else None
-            back = sum(back_holes) if back_holes else None
-            total = (front or 0) + (back or 0) if front_holes or back_holes else None
+            if hole_count == 18:
+                front = _sum_entered(cells[:9])
+                back = _sum_entered(cells[9:])
+            else:
+                front = None
+                back = None
+            total = _sum_entered(cells)
             rows.append({
                 'name': player.name,
                 'cells': cells,
@@ -1108,11 +1159,18 @@ def print_mens_league_scorecard(request):
     if from_hole < 1 or from_hole > 18:
         from_hole = 0
 
+    back_url = _leaderboard_url_for_format(golf_round.game_format if golf_round else '')
+    back_label = 'Live Leaderboard'
+
     return render(request, 'scorecard/mens_league_scorecard.html', {
         'golf_round': golf_round,
+        'card_title': card_title,
+        'nine_holes': hole_count == 9,
         'hole_numbers': hole_numbers,
         'rows': rows,
         'from_hole': from_hole,
+        'back_url': back_url,
+        'back_label': back_label,
     })
 
 
@@ -1380,6 +1438,8 @@ def player_scorecard(request, hole_number=None):
 
                 # INDENTATION SAFE POST DATA NAVIGATION HANDLER BLOCK
                 direction = request.POST.get('nav_direction', 'next')
+                if direction == 'leaderboard':
+                    return redirect(_leaderboard_url_for_format(game_format))
                 if direction == 'prev':
                     target_hole = prev_hole if show_prev_button else hole_number
                     return redirect('scorecard:player_scorecard', hole_number=target_hole)
@@ -1495,20 +1555,7 @@ def player_scorecard(request, hole_number=None):
             squad_running_total_earned += int(p_row.get('current_points') or 0)
 
     # Format-specific leaderboard link (keeps Chicago / scramble / women's boards separate)
-    leaderboard_url = '/leaderboard/'
-    fmt_key = str(game_format or '').strip().lower()
-    if fmt_key == '9_womens_league':
-        leaderboard_url = '/leaderboard/?format=9_womens_league'
-    elif fmt_key == '9_hole_practice':
-        leaderboard_url = '/leaderboard/?format=9_hole_practice'
-    elif fmt_key in ('chicago_points_18', '18_ind_chicago'):
-        leaderboard_url = '/leaderboard/?format=chicago_points_18'
-    elif fmt_key in ('team_chicago_points_9', '9_team_chicago'):
-        leaderboard_url = '/leaderboard/?format=9_team_chicago'
-    elif fmt_key == '9_hole_scramble':
-        leaderboard_url = '/leaderboard/?format=9_hole_scramble'
-    elif fmt_key == '18_gross_net':
-        leaderboard_url = '/leaderboard/?format=18_gross_net'
+    leaderboard_url = _leaderboard_url_for_format(game_format)
 
     # Mid-round scorecard link: standings only, and a way back to this hole.
     standings_url = leaderboard_url
@@ -2240,6 +2287,15 @@ def tournament_leaderboard(request):
         'standings_only': standings_only,
         'scorecard_return_url': scorecard_return_url,
         'scorecard_return_hole': scorecard_return_hole,
+        'correct_score_url': (
+            '/admin-dashboard/mens-league-scorecard/'
+            if (
+                not standings_only
+                and active_round
+                and str(active_round.game_format or '').strip() in _LANDSCAPE_SCORECARDS
+            )
+            else ''
+        ),
     }
     return render(request, 'scorecard/leaderboard.html', context)
 

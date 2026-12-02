@@ -578,6 +578,11 @@ class MensLeagueScorecardTests(TestCase):
         self.assertContains(response, '>Total<')
         self.assertContains(response, 'width: 200%')
         self.assertContains(response, 'Slide for the back nine.')
+        self.assertContains(response, 'Tap a hole to correct a score.')
+        self.assertContains(response, '/play/hole/1/?correct=1')
+        self.assertContains(response, '/play/hole/10/?correct=1')
+        self.assertContains(response, 'Live Leaderboard')
+        self.assertContains(response, 'href="/leaderboard/"')
         page = response.content.decode()
         alan_at = page.find('Alan Braner')
         doug_at = page.find('Doug Anderson')
@@ -591,6 +596,118 @@ class MensLeagueScorecardTests(TestCase):
         self.client.logout()
         guest = self.client.get('/admin-dashboard/mens-league-scorecard/')
         self.assertEqual(guest.status_code, 302)
+
+    def test_other_games_use_the_same_sideways_card(self):
+        staff = User.objects.create_user('sideways', password='pw', is_staff=True)
+        self.client.force_login(staff)
+        holes = [Hole.objects.create(hole_number=n, par=4) for n in range(1, 19)]
+        player = Player.objects.create(name='Ada Stone')
+
+        gross = GolfRound.objects.create(game_format='18_GROSS_NET', is_active=True)
+        HoleScore.objects.create(round=gross, player=player, hole=holes[0], gross_value=5)
+        HoleScore.objects.create(round=gross, player=player, hole=holes[9], gross_value=6)
+        gross_card = self.client.get('/admin-dashboard/mens-league-scorecard/?from_hole=10')
+        self.assertContains(gross_card, '18-Hole Gross/Net Scorecard')
+        self.assertContains(gross_card, '>Out<')
+        self.assertContains(gross_card, '>In<')
+        self.assertContains(gross_card, '>Total<')
+        self.assertContains(gross_card, '>5<')
+        self.assertContains(gross_card, '>6<')
+        self.assertContains(gross_card, '>11<')
+        gross.is_active = False
+        gross.save(update_fields=['is_active'])
+
+        chicago = GolfRound.objects.create(game_format='18_IND_CHICAGO', is_active=True)
+        HoleScore.objects.create(
+            round=chicago, player=player, hole=holes[0], gross_value=0, net_value=1
+        )
+        HoleScore.objects.create(
+            round=chicago, player=player, hole=holes[1], gross_value=4, net_value=1
+        )
+        chicago_card = self.client.get('/admin-dashboard/mens-league-scorecard/')
+        self.assertContains(chicago_card, '18-Hole Chicago Scorecard')
+        self.assertContains(chicago_card, '>0<')
+        self.assertContains(chicago_card, '>4<')
+        chicago.is_active = False
+        chicago.save(update_fields=['is_active'])
+
+        women = GolfRound.objects.create(game_format='9_WOMENS_LEAGUE', is_active=True)
+        for hole in holes[:9]:
+            HoleScore.objects.create(round=women, player=player, hole=hole, gross_value=5)
+        women_card = self.client.get('/admin-dashboard/mens-league-scorecard/?from_hole=9')
+        self.assertContains(women_card, "9-Hole Women")
+        self.assertContains(women_card, "League Scorecard")
+        self.assertContains(women_card, '>Total<')
+        self.assertContains(women_card, '>45<')
+        self.assertNotContains(women_card, 'Slide for the back nine.')
+        self.assertNotContains(women_card, '>In<')
+        self.assertContains(women_card, 'var hole = 9')
+        self.assertContains(women_card, '/play/hole/4/?correct=1')
+        self.assertContains(women_card, 'Tap a hole to correct a score.')
+        women_board = self.client.get('/leaderboard/?format=9_womens_league')
+        self.assertContains(women_board, 'Correct a Score')
+        during_play = self.client.get('/leaderboard/?format=9_womens_league&standings=1&from_hole=5')
+        self.assertNotContains(during_play, 'Correct a Score')
+
+        self.client.logout()
+        keeper = User.objects.create_user('keeper', password='pw')
+        self.client.force_login(keeper)
+        keeper_card = self.client.get('/admin-dashboard/mens-league-scorecard/?from_hole=9')
+        self.assertContains(keeper_card, 'Live Leaderboard')
+        self.assertContains(keeper_card, 'href="/leaderboard/?format=9_womens_league"')
+        self.assertNotContains(keeper_card, 'href="/admin-dashboard/"')
+        back = self.client.get('/leaderboard/?format=9_womens_league')
+        self.assertEqual(back.status_code, 200)
+        self.assertContains(back, 'Live Women')
+        women.is_active = False
+        women.save(update_fields=['is_active'])
+
+        team = GolfRound.objects.create(game_format='9_TEAM_CHICAGO', is_active=True)
+        HoleScore.objects.create(
+            round=team, player=player, hole=holes[2], gross_value=8, net_value=1
+        )
+        team_card = self.client.get('/admin-dashboard/mens-league-scorecard/')
+        self.assertContains(team_card, '9-Hole Team Chicago Scorecard')
+        self.assertContains(team_card, '>8<')
+        self.assertContains(team_card, '>Total<')
+        self.assertNotContains(team_card, 'Slide for the back nine.')
+
+    def test_correcting_a_score_updates_the_live_leaderboard(self):
+        staff = User.objects.create_user('fix', password='pw', is_staff=True)
+        self.client.force_login(staff)
+        holes = [Hole.objects.create(hole_number=n, par=4) for n in range(1, 10)]
+        player = Player.objects.create(name='Ada Stone', ladies_league_handicap=0)
+        active = GolfRound.objects.create(game_format='9_WOMENS_LEAGUE', is_active=True)
+        squad = Squad.objects.create(
+            round=active, squad_number=1, starting_hole=holes[0], scorekeeper=player
+        )
+        squad.players.add(player)
+        for hole in holes:
+            HoleScore.objects.create(round=active, player=player, hole=hole, gross_value=5)
+
+        before = self.client.get('/leaderboard/?format=9_womens_league')
+        before_rows = {row['player'].name: row for row in before.context['net_leaderboard']}
+        self.assertEqual(before_rows['Ada Stone']['strokes'], 45)
+
+        hole_page = self.client.get('/play/hole/1/?correct=1')
+        self.assertContains(hole_page, 'Update Leaderboard')
+        self.assertContains(hole_page, 'href="/leaderboard/?format=9_womens_league"')
+
+        saved = self.client.post(
+            '/scorecard/save-stroke-api/',
+            data=json.dumps({
+                'player_id': player.id,
+                'hole_id': holes[0].id,
+                'round_id': active.id,
+                'gross_value': 4,
+            }),
+            content_type='application/json',
+        )
+        self.assertEqual(saved.status_code, 200)
+        after = self.client.get('/leaderboard/?format=9_womens_league')
+        after_rows = {row['player'].name: row for row in after.context['net_leaderboard']}
+        self.assertEqual(after_rows['Ada Stone']['strokes'], 44)
+        self.assertContains(after, 'Live Women')
 
 
 class WomensLeagueHandicapTests(TestCase):
@@ -933,7 +1050,7 @@ class SquadViewerScorecardTests(TestCase):
         self.round.game_format = '18_GROSS_NET'
         self.round.save(update_fields=['game_format'])
         gross_start = self.client.get('/play/hole/10/')
-        self.assertNotContains(gross_start, 'mens-league-scorecard')
+        self.assertContains(gross_start, '/admin-dashboard/mens-league-scorecard/?from_hole=10')
         self.assertNotContains(gross_start, '⬅️ Prev')
         self.assertContains(gross_start, 'class="gn-nav"')
         self.assertContains(gross_start, 'class="gn-next next-hole"')
@@ -983,6 +1100,7 @@ class SquadViewerScorecardTests(TestCase):
         self.assertContains(on_start, 'Next Hole')
         self.assertContains(on_start, 'grid-column: 1 / -1;')
         self.assertContains(on_start, 'class="btn-nav btn-next next-hole"')
+        self.assertContains(on_start, '/admin-dashboard/mens-league-scorecard/?from_hole=5')
         self.assertContains(on_start, 'class="btn-nav tc-leaderboard"')
         self.assertContains(on_start, "closest('.next-hole')")
 
@@ -1009,6 +1127,7 @@ class SquadViewerScorecardTests(TestCase):
         self.assertContains(on_start, 'grid-column: 1 / -1;')
         self.assertContains(on_start, 'class="gn-leaderboard"')
         self.assertContains(on_start, "closest('.next-hole')")
+        self.assertContains(on_start, '/admin-dashboard/mens-league-scorecard/?from_hole=5')
 
         later = self.client.get('/play/hole/6/')
         self.assertContains(later, 'class="hole-even"')
@@ -1037,6 +1156,7 @@ class SquadViewerScorecardTests(TestCase):
 
         board = self.client.get('/leaderboard/?format=9_womens_league&standings=1&from_hole=9')
         self.assertContains(board, 'Return to Hole 9')
+        self.assertNotContains(board, 'Correct a Score')
 
     def test_nine_hole_practice_matches_womens_card_without_handicap_or_net(self):
         hole_five = Hole.objects.create(hole_number=5, par=4, handicap_index=5)
@@ -1055,6 +1175,9 @@ class SquadViewerScorecardTests(TestCase):
         self.assertNotContains(on_start, 'Handicap:')
         self.assertNotContains(on_start, '>Net<')
         self.assertContains(on_start, 'Bob Smith')
+        self.assertNotContains(on_start, 'mens-league-scorecard')
+        practice_board = self.client.get('/leaderboard/?format=9_hole_practice')
+        self.assertNotContains(practice_board, 'Correct a Score')
 
         later = self.client.get('/play/hole/6/')
         self.assertContains(later, '⬅️ Prev')
@@ -1074,6 +1197,7 @@ class SquadViewerScorecardTests(TestCase):
         self.assertContains(on_start, 'class="gn-next next-hole"')
         self.assertContains(on_start, 'grid-column: 1 / -1;')
         self.assertContains(on_start, 'class="gn-leaderboard"')
+        self.assertContains(on_start, '/admin-dashboard/mens-league-scorecard/?from_hole=1')
 
         later = self.client.get('/play/hole/2/')
         self.assertContains(later, '⬅️ Prev')
@@ -1182,3 +1306,6 @@ class LoginPasswordToggleTests(TestCase):
         self.assertContains(response, 'aria-label="Show password"')
         self.assertContains(response, 'id="id_password"')
         self.assertContains(response, 'field.type = showing ? "password" : "text"')
+        self.assertContains(response, 'id="sign-in"')
+        self.assertContains(response, 'button.classList.add("is-locked")')
+        self.assertContains(response, 'button.disabled = true')

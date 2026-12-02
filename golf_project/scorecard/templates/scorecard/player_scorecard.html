@@ -120,6 +120,10 @@
 {% endfor %}
 
 
+    {% if request.GET.correct == "1" %}
+    <a id="update-leaderboard" href="{{ leaderboard_url }}" style="display: block; margin-top: 18px; text-align: center; padding: 14px 8px; background: #004d40; color: white; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 16px;">Update Leaderboard</a>
+    {% endif %}
+
     <!-- NAVIGATION PACK WITH UNIVERSAL FINISH LINE ENGINE -->
     {% if is_womens_league or paired_nav and not is_final_hole %}
     <div class="gn-nav">
@@ -172,7 +176,7 @@
     </div>
 </div>
 
-{% if is_mens_league %}
+{% if is_mens_league or is_gross_net or is_womens_league or is_ind_chicago %}
 <script>
 (function () {
     var phoneLandscape = window.matchMedia('(orientation: landscape) and (max-height: 520px)');
@@ -188,7 +192,10 @@
     window.addEventListener('orientationchange', function () {
         window.setTimeout(openFullCard, 200);
     });
-    openFullCard();
+    var correcting = "{{ request.GET.correct }}" === "1";
+    if (!correcting) {
+        openFullCard();
+    }
 })();
 </script>
 {% endif %}
@@ -317,7 +324,7 @@ document.addEventListener("DOMContentLoaded", function() {
 
         strokeSelect.style.borderColor = "#00796b"; // Visual cue: saving status pulse
 
-        fetch("{% url 'scorecard:save_stroke_api' %}", {
+        return fetch("{% url 'scorecard:save_stroke_api' %}", {
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
@@ -362,6 +369,21 @@ document.addEventListener("DOMContentLoaded", function() {
         }
         calculateRowNetScore(row);
     });
+
+    var updateBoard = document.getElementById("update-leaderboard");
+    if (updateBoard) {
+        updateBoard.addEventListener("click", function (event) {
+            event.preventDefault();
+            var destination = updateBoard.getAttribute("href");
+            var saves = [];
+            playerRows.forEach(function (row) {
+                saves.push(saveStrokeToDatabase(row, calculateRowNetScore(row)));
+            });
+            Promise.all(saves).then(function () {
+                window.location.href = destination;
+            });
+        });
+    }
 });
 </script>
 <script>

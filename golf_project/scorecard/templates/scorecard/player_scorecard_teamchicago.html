@@ -245,6 +245,9 @@
             </div>
         {% endfor %}
 
+        {% if request.GET.correct == "1" %}
+        <button type="submit" name="nav_direction" value="leaderboard" class="btn-nav btn-finish" style="width: 100%; margin-top: 12px;">Update Leaderboard</button>
+        {% endif %}
         {% if not is_scorecard_editable %}
         <p style="margin: 12px 0; font-size: 13px; font-weight: 700; color: #c62828; text-align: center;">View only. The scorekeeper enters the scores.</p>
         {% endif %}
@@ -378,6 +381,27 @@ document.addEventListener('click', function (event) {
         window.setTimeout(function () { button.disabled = true; }, 0);
     }
 });
+</script>
+<script>
+(function () {
+    var phoneLandscape = window.matchMedia('(orientation: landscape) and (max-height: 520px)');
+    function openFullCard() {
+        if (!phoneLandscape.matches) {
+            return;
+        }
+        window.location.replace("{% url 'scorecard:print_mens_league_scorecard' %}?from_hole={{ hole_number|default:1 }}");
+    }
+    if (phoneLandscape.addEventListener) {
+        phoneLandscape.addEventListener('change', openFullCard);
+    }
+    window.addEventListener('orientationchange', function () {
+        window.setTimeout(openFullCard, 200);
+    });
+    var correcting = "{{ request.GET.correct }}" === "1";
+    if (!correcting) {
+        openFullCard();
+    }
+})();
 </script>
 
 

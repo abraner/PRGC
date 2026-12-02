@@ -99,6 +99,11 @@
                 📝 Back to the Ninth Hole
             </a>
         {% endif %}
+        {% if correct_score_url %}
+            <a href="{{ correct_score_url }}" class="btn-shortcut" style="background: #0d47a1;">
+                ✏️ Correct a Score
+            </a>
+        {% endif %}
         {% if standings_only %}
             <a href="{{ scorecard_return_url }}" class="btn-shortcut" style="background: #2e7d32;">
                 {% if scorecard_return_hole %}📝 Return to Hole {{ scorecard_return_hole }}{% else %}📝 Return to Scorecard{% endif %}

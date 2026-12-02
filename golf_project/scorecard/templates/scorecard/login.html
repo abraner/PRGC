@@ -32,6 +32,7 @@
         .password-toggle { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; border: none; background: transparent; color: #1b5e20; cursor: pointer; padding: 4px; display: flex; align-items: center; justify-content: center; font-size: 28px; }
         .password-toggle svg { width: 22px; height: 22px; display: block; }
         .btn-login { width: 100%; background: #2e7d32; color: white; border: none; padding: 12px; font-size: 28px; font-weight: bold; border-radius: 6px; cursor: pointer; margin-top: 10px; }
+        .btn-login.is-locked { opacity: 0.55; pointer-events: none; cursor: not-allowed; }
         .error-msg { color: #d32f2f; font-size: 28px; text-align: center; margin-top: 10px; }
     </style>
 </head>
@@ -72,7 +73,7 @@
             <div class="error-msg">Invalid username or password.</div>
         {% endif %}
 
-        <button type="submit" class="btn-login">Sign In</button>
+        <button type="submit" class="btn-login" id="sign-in">Sign In</button>
     </form>
 </div>
 
@@ -85,6 +86,16 @@ document.getElementById("toggle-password").addEventListener("click", function ()
     this.setAttribute("aria-label", showing ? "Show password" : "Hide password");
     document.getElementById("eye-open").hidden = !showing;
     document.getElementById("eye-off").hidden = showing;
+});
+document.getElementById("sign-in").addEventListener("click", function (event) {
+    var button = this;
+    if (button.classList.contains("is-locked")) {
+        event.preventDefault();
+        return;
+    }
+    button.classList.add("is-locked");
+    button.setAttribute("aria-disabled", "true");
+    window.setTimeout(function () { button.disabled = true; }, 0);
 });
 </script>
 
