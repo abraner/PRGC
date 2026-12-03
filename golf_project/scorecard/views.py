@@ -1825,6 +1825,57 @@ def _place_payouts_for(model, player_count):
     return amounts or None
 
 
+def _may_drop_players(user, active_round):
+    """Staff and this round's scorekeepers can take a player off the final board."""
+    if not user.is_authenticated or active_round is None:
+        return False
+    if user.is_staff:
+        return True
+    actor = resolve_player_for_user(user)
+    if actor is None:
+        return False
+    if actor.scorekeeper:
+        return True
+    return Squad.objects.filter(round=active_round, scorekeeper=actor).exists()
+
+
+def remove_player_from_round(active_round, player):
+    """Take one player off this round. The board then recounts places and money.
+
+    Handicaps, ladies handicaps, and Chicago quotas are not written.
+    """
+    squads = list(
+        Squad.objects.filter(round=active_round).filter(
+            Q(players=player) | Q(scorekeeper=player)
+        ).distinct()
+    )
+    for squad in squads:
+        others = [member for member in squad.players.all() if member.id != player.id]
+        if squad.scorekeeper_id == player.id:
+            squad.scorekeeper = others[0] if others else None
+            squad.save()
+        if squad.players.filter(pk=player.pk).exists():
+            squad.players.remove(player)
+    HoleScore.objects.filter(round=active_round, player=player).delete()
+    player.is_playing_today = False
+    player.is_captain = False
+    player.save(update_fields=['is_playing_today', 'is_captain'])
+
+
+def _leaderboard_return_url(request):
+    """The final board for the format that was open. The mid-round board is not used."""
+    token = str(request.POST.get('format', '')).strip().lower()
+    allowed = {
+        '18_gross_net', '18_hole_mens_league', 'mens_league',
+        '18_ind_chicago', 'chicago_points_18',
+        '9_team_chicago', 'team_chicago_points_9',
+        '9_womens_league', '9_hole_scramble', '9_hole_practice',
+    }
+    if token in allowed:
+        return f'/leaderboard/?format={token}'
+    return '/leaderboard/'
+
+
 def mens_league_place_payouts(player_count):
     """Place dollars for a men's league field, read from the men's payout table.
 
@@ -1938,9 +1989,9 @@ def tournament_leaderboard(request):
                 for player in squad_members:
                     # If this player is NOT the captain, add them to the teammate stack list
                     if squad_captain and player.id != squad_captain.id:
-                        partner_names_list.append(player.name)
+                        partner_names_list.append({'id': player.id, 'name': player.name})
                     elif not squad_captain:
-                        partner_names_list.append(player.name)
+                        partner_names_list.append({'id': player.id, 'name': player.name})
 
                     played_scores = HoleScore.objects.filter(
                         round=active_round, player=player
@@ -1975,6 +2026,8 @@ def tournament_leaderboard(request):
                     base_list.append({
                         'is_team_row': True,
                         # 🟢 FIXED: Package Captain and Teammates cleanly as separate entities to the template payload
+                        'captain_id': squad_captain.id if squad_captain else None,
+                        'captain_name': captain_name,
                         'captain_label': f"Team {captain_name}",
                         'teammates_list': partner_names_list,
                         'holes_played': squad_holes_played,
@@ -2016,7 +2069,8 @@ def tournament_leaderboard(request):
 
                 captain_name = squad_captain.name
                 partner_names_list = [
-                    p.name for p in squad_members if p.id != squad_captain.id
+                    {'id': p.id, 'name': p.name}
+                    for p in squad_members if p.id != squad_captain.id
                 ]
 
                 # Team score lives on the captain (same strokes written to all members)
@@ -2048,6 +2102,8 @@ def tournament_leaderboard(request):
 
                 base_list.append({
                     'is_team_row': True,
+                    'captain_id': squad_captain.id,
+                    'captain_name': captain_name,
                     'captain_label': captain_name,
                     'teammates_list': partner_names_list,
                     'holes_played': holes_played,
@@ -2296,8 +2352,21 @@ def tournament_leaderboard(request):
             )
             else ''
         ),
+        'can_drop_players': (not standings_only) and _may_drop_players(request.user, active_round),
     }
     return render(request, 'scorecard/leaderboard.html', context)
+
+
+@require_POST
+def drop_player_from_round_view(request, player_id):
+    """Remove one player from the active round and return to the final board."""
+    if not request.user.is_authenticated:
+        return redirect('/login/')
+    active_round = GolfRound.objects.filter(is_active=True).first()
+    player = get_object_or_404(Player, id=player_id)
+    if active_round and _may_drop_players(request.user, active_round):
+        remove_player_from_round(active_round, player)
+    return redirect(_leaderboard_return_url(request))
 
 
 @require_POST

@@ -186,6 +186,139 @@ class CostAmountTests(TestCase):
         self.assertEqual(payouts, [10, 7, 3, 0, 0])
 
 
+class DropPlayerFromRoundTests(TestCase):
+    def test_dropping_a_player_recalculates_places_and_money_without_handicaps(self):
+        staff = User.objects.create_user('director', password='pw', is_staff=True)
+        self.client.login(username='director', password='pw')
+        hole = Hole.objects.create(hole_number=1, par=4, handicap_index=1)
+        active = GolfRound.objects.create(game_format='9_WOMENS_LEAGUE', is_active=True)
+        players = []
+        for gross in range(4, 9):
+            player = Player.objects.create(
+                name=f'Player {gross}',
+                handicap=11,
+                ladies_league_handicap=7,
+                chicago_points_18=36,
+                team_chicago_points_9=8,
+                is_playing_today=True,
+            )
+            HoleScore.objects.create(round=active, player=player, hole=hole, gross_value=gross)
+            players.append(player)
+        dropout = players[-1]
+        earlier = GolfRound.objects.create(game_format='18_HOLE_MENS_LEAGUE', is_active=False)
+        history = MensLeagueRoundScore.objects.create(
+            player=dropout,
+            golf_round=earlier,
+            gross_score=80,
+            handicap=11,
+            played_on=timezone.now(),
+        )
+        today = MensLeagueRoundScore.objects.create(
+            player=dropout,
+            golf_round=active,
+            gross_score=40,
+            handicap=9,
+            played_on=timezone.now(),
+        )
+
+        board = self.client.get('/leaderboard/?format=9_womens_league')
+        self.assertContains(board, 'Drop out')
+        self.assertContains(board, 'type="button" class="btn-drop"')
+        self.assertContains(board, 'id="drop-dialog"')
+        self.assertContains(board, 'id="drop-yes"')
+        self.assertContains(board, 'id="drop-no"')
+        self.assertContains(board, 'Delete " + playerName + " from this round?')
+        self.assertContains(board, 'button.classList.add("is-locked")')
+        self.assertContains(board, dropout.name)
+        self.assertEqual(board.context['total_individual_count'], 5)
+        self.assertEqual(
+            sorted(item['payout'] for item in board.context['net_leaderboard']),
+            [0, 0, 3, 7, 10],
+        )
+
+        midround = self.client.get('/leaderboard/?format=9_womens_league&standings=1&from_hole=3')
+        self.assertNotContains(midround, 'Drop out')
+
+        response = self.client.post(
+            f'/leaderboard/drop-player/{dropout.id}/',
+            {'format': '9_womens_league'},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, '/leaderboard/?format=9_womens_league')
+
+        dropout.refresh_from_db()
+        self.assertEqual(dropout.handicap, 11)
+        self.assertEqual(dropout.ladies_league_handicap, 7)
+        self.assertEqual(dropout.chicago_points_18, 36)
+        self.assertEqual(dropout.team_chicago_points_9, 8)
+        self.assertFalse(dropout.is_playing_today)
+        self.assertFalse(HoleScore.objects.filter(round=active, player=dropout).exists())
+        self.assertTrue(MensLeagueRoundScore.objects.filter(pk=history.pk, handicap=11).exists())
+        self.assertTrue(MensLeagueRoundScore.objects.filter(pk=today.pk, handicap=9).exists())
+        self.assertEqual(apply_mens_handicap_updates(active), [])
+        self.assertEqual(apply_womens_handicap_updates(active), [])
+        dropout.refresh_from_db()
+        self.assertEqual(dropout.handicap, 11)
+        self.assertEqual(dropout.ladies_league_handicap, 7)
+
+        again = self.client.get('/leaderboard/?format=9_womens_league')
+        names = [row['player'].name for row in again.context['net_leaderboard']]
+        self.assertNotIn(dropout.name, names)
+        self.assertEqual(names[0], 'Player 4')
+        self.assertEqual(again.context['total_individual_count'], 4)
+        self.assertEqual(again.context['total_pot'], '24')
+        self.assertEqual(again.context['course_money'], '8')
+        self.assertEqual(again.context['net_pool'], '16')
+        self.assertEqual(
+            sorted(item['payout'] for item in again.context['net_leaderboard']),
+            [0, 3, 5, 8],
+        )
+        self.client.logout()
+        member = User.objects.create_user('member', password='pw')
+        self.client.login(username='member', password='pw')
+        hidden = self.client.get('/leaderboard/?format=9_womens_league')
+        self.assertNotContains(hidden, 'Drop out')
+        self.client.post(f'/leaderboard/drop-player/{players[0].id}/', {'format': '9_womens_league'})
+        self.assertTrue(HoleScore.objects.filter(round=active, player=players[0]).exists())
+
+    def test_a_scorekeeper_can_drop_a_teammate_and_the_team_score_stays(self):
+        keeper_user = User.objects.create_user('ann', password='pw')
+        captain = Player.objects.create(name='Ann Stone', user=keeper_user, handicap=10, is_playing_today=True)
+        partner = Player.objects.create(
+            name='Bea Stone', handicap=12, ladies_league_handicap=4,
+            chicago_points_18=30, team_chicago_points_9=6, is_playing_today=True,
+        )
+        hole = Hole.objects.create(hole_number=1, par=4, handicap_index=1)
+        active = GolfRound.objects.create(game_format='9_HOLE_SCRAMBLE', is_active=True)
+        squad = Squad.objects.create(round=active, squad_number=1, starting_hole=hole, scorekeeper=captain)
+        squad.players.add(captain, partner)
+        HoleScore.objects.create(round=active, player=captain, hole=hole, gross_value=4)
+        HoleScore.objects.create(round=active, player=partner, hole=hole, gross_value=4)
+
+        self.client.login(username='ann', password='pw')
+        board = self.client.get('/leaderboard/?format=9_hole_scramble')
+        self.assertContains(board, 'Drop out')
+        self.assertContains(board, 'Bea Stone')
+        self.client.post(f'/leaderboard/drop-player/{partner.id}/', {'format': '9_hole_scramble'})
+
+        partner.refresh_from_db()
+        captain.refresh_from_db()
+        self.assertEqual(partner.handicap, 12)
+        self.assertEqual(partner.ladies_league_handicap, 4)
+        self.assertEqual(partner.chicago_points_18, 30)
+        self.assertEqual(partner.team_chicago_points_9, 6)
+        self.assertEqual(captain.handicap, 10)
+        self.assertFalse(squad.players.filter(pk=partner.pk).exists())
+        self.assertTrue(HoleScore.objects.filter(round=active, player=captain, gross_value=4).exists())
+        self.assertFalse(HoleScore.objects.filter(round=active, player=partner).exists())
+
+        again = self.client.get('/leaderboard/?format=9_hole_scramble')
+        self.assertContains(again, 'Ann Stone')
+        self.assertNotContains(again, 'Bea Stone')
+        self.assertEqual(again.context['total_individual_count'], 1)
+        self.assertEqual(again.context['net_leaderboard'][0]['strokes'], 4)
+
+
 class ChicagoQuotaStepTests(TestCase):
     def test_step_drops_a_remainder_of_one(self):
         expected = {

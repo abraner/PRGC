@@ -18,6 +18,20 @@
         .btn-shortcut { text-decoration: none; padding: 10px 16px; background: #455a64; color: white; border-radius: 6px; font-weight: bold; font-size: var(--fs-13, 13px); display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 2px 4px rgba(0,0,0,0.08); transition: background 0.2s; }
         button.btn-shortcut { border: none; cursor: pointer; font-family: inherit; }
         .btn-shortcut:hover { background: #37474f; }
+        .btn-drop { border: none; cursor: pointer; font-family: inherit; background: #c62828; color: white; border-radius: 6px; font-weight: bold; font-size: var(--fs-11, 11px); padding: 4px 8px; }
+        .btn-drop:hover { background: #b71c1c; }
+        .btn-drop.is-locked { opacity: 0.55; pointer-events: none; cursor: not-allowed; }
+        .drop-dialog { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 20; }
+        .drop-dialog[hidden] { display: none; }
+        .drop-dialog-card { background: #B3DEB6; border: 2px solid #1b5e20; border-radius: 12px; padding: 18px; max-width: 420px; width: 100%; box-shadow: 0 8px 24px rgba(0,0,0,0.25); }
+        .drop-dialog-card p { margin: 0 0 16px 0; font-size: var(--fs-15, 15px); font-weight: bold; color: #1b5e20; }
+        .drop-dialog-actions { display: flex; gap: 10px; }
+        .drop-choice { border: none; cursor: pointer; font-family: inherit; color: white; border-radius: 6px; font-weight: bold; font-size: var(--fs-14, 14px); padding: 10px 16px; }
+        .drop-choice.is-locked { opacity: 0.55; pointer-events: none; cursor: not-allowed; }
+        .drop-yes { background: #c62828; }
+        .drop-no { background: #455a64; }
+        .name-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        .drop-form { margin: 0; }
 
         /* Financial Matrix Grid Layout styles */
         .financial-card { background: #B3DEB6; border: 1px solid #ccd7d2; border-radius: 10px; padding: 15px; margin-bottom: 25px; box-shadow: 0 2px 8px rgba(0,0,0,0.02); }
@@ -379,21 +393,48 @@
 
                     <td>
                         {% if row.is_team_row %}
+                            <div class="name-line">
                             {% if request.GET.format == "9_hole_scramble" or round.game_format == "9_HOLE_SCRAMBLE" %}
-                            <strong style="color: #004d40; font-size: var(--fs-15, 15px); display: block;">👑 {{ row.captain_label }}</strong>
+                            <strong style="color: #004d40; font-size: var(--fs-15, 15px);">👑 {{ row.captain_label }}</strong>
                             {% else %}
-                            <strong style="color: #004d40; font-size: var(--fs-15, 15px); display: block;">👥 {{ row.captain_label }}</strong>
+                            <strong style="color: #004d40; font-size: var(--fs-15, 15px);">👥 {{ row.captain_label }}</strong>
                             {% endif %}
+                            {% if can_drop_players and row.captain_id %}
+                            <form method="post" class="drop-form" action="{% url 'scorecard:drop_player' row.captain_id %}">
+                                {% csrf_token %}
+                                <input type="hidden" name="format" value="{{ request.GET.format }}">
+                                <button type="button" class="btn-drop" data-player="{{ row.captain_name }}">Drop out</button>
+                            </form>
+                            {% endif %}
+                            </div>
 
                             {% if row.teammates_list %}
                                 <div style="font-size: var(--fs-12, 12px); color: #555; margin-top: 4px; padding-left: 18px; line-height: 1.4;">
-                                    {% for partner_name in row.teammates_list %}
-                                        👤 {{ partner_name }}<br>
+                                    {% for mate in row.teammates_list %}
+                                        <div class="name-line">
+                                            <span>👤 {{ mate.name }}</span>
+                                            {% if can_drop_players %}
+                                            <form method="post" class="drop-form" action="{% url 'scorecard:drop_player' mate.id %}">
+                                                {% csrf_token %}
+                                                <input type="hidden" name="format" value="{{ request.GET.format }}">
+                                                <button type="button" class="btn-drop" data-player="{{ mate.name }}">Drop out</button>
+                                            </form>
+                                            {% endif %}
+                                        </div>
                                     {% endfor %}
                                 </div>
                             {% endif %}
                         {% else %}
+                            <div class="name-line">
                             <strong style="color: #2c3e50; font-size: var(--fs-15, 15px);">{{ row.player.name }}</strong>
+                            {% if can_drop_players %}
+                            <form method="post" class="drop-form" action="{% url 'scorecard:drop_player' row.player.id %}">
+                                {% csrf_token %}
+                                <input type="hidden" name="format" value="{{ request.GET.format }}">
+                                <button type="button" class="btn-drop" data-player="{{ row.player.name }}">Drop out</button>
+                            </form>
+                            {% endif %}
+                            </div>
                             {% if not is_nine_hole_practice %}
                             <span style="font-size: var(--fs-11, 11px); color: #7f8c8d; display: block; margin-top: 2px;">
                                 {% if request.GET.format == "chicago_points_18" or round.game_format == "chicago_points_18" or round.game_format == "18_IND_CHICAGO" or request.GET.format == "18_ind_chicago" %}
@@ -497,6 +538,77 @@
     </div>
 
 </div>
+
+{% if can_drop_players %}
+<div id="drop-dialog" class="drop-dialog" hidden>
+    <div class="drop-dialog-card" role="dialog" aria-modal="true" aria-labelledby="drop-dialog-text">
+        <p id="drop-dialog-text"></p>
+        <div class="drop-dialog-actions">
+            <button type="button" class="drop-choice drop-yes" id="drop-yes">Yes</button>
+            <button type="button" class="drop-choice drop-no" id="drop-no">No</button>
+        </div>
+    </div>
+</div>
+<script>
+(function () {
+    var dialog = document.getElementById("drop-dialog");
+    var message = document.getElementById("drop-dialog-text");
+    var yesButton = document.getElementById("drop-yes");
+    var noButton = document.getElementById("drop-no");
+    var pendingForm = null;
+
+    function lock(button) {
+        button.classList.add("is-locked");
+        button.setAttribute("aria-disabled", "true");
+        window.setTimeout(function () { button.disabled = true; }, 0);
+    }
+
+    function unlock(button) {
+        button.classList.remove("is-locked");
+        button.removeAttribute("aria-disabled");
+        button.disabled = false;
+    }
+
+    document.addEventListener("click", function (event) {
+        var button = event.target.closest(".btn-drop");
+        if (!button) {
+            return;
+        }
+        if (button.classList.contains("is-locked") || !dialog.hidden) {
+            return;
+        }
+        lock(button);
+        pendingForm = button.closest("form");
+        var playerName = button.getAttribute("data-player") || "this player";
+        message.textContent = "Delete " + playerName + " from this round? Places and prize money will be recalculated. Their handicap will not change.";
+        unlock(yesButton);
+        unlock(noButton);
+        dialog.hidden = false;
+    });
+
+    yesButton.addEventListener("click", function () {
+        if (yesButton.classList.contains("is-locked")) {
+            return;
+        }
+        lock(yesButton);
+        lock(noButton);
+        if (pendingForm) {
+            pendingForm.submit();
+        }
+    });
+
+    noButton.addEventListener("click", function () {
+        if (noButton.classList.contains("is-locked")) {
+            return;
+        }
+        lock(noButton);
+        lock(yesButton);
+        dialog.hidden = true;
+        pendingForm = null;
+    });
+})();
+</script>
+{% endif %}
 
 </body>
 </html>

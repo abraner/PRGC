@@ -15,6 +15,7 @@ urlpatterns = [
 
     path('update-score/', views.update_score_ajax, name='update_score_ajax'),
     path('leaderboard/', views.tournament_leaderboard, name='leaderboard'),
+    path('leaderboard/drop-player/<int:player_id>/', views.drop_player_from_round_view, name='drop_player'),
     path('admin-dashboard/', views.admin_dashboard, name='admin_dashboard'),
     path('admin-dashboard/generate/', views.generate_squads_action, name='generate_squads'),
     path('play/summary/', views.player_round_summary, name='player_summary'),
