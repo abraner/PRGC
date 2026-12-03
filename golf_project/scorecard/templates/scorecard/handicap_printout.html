@@ -60,7 +60,7 @@
         <tbody>
             {% for player in players %}
             <tr>
-                <td class="name">{{ player.name }}</td>
+                <td class="name">{{ player.print_name }}</td>
                 {% if show_rounds %}
                     {% for score in player.print_rounds %}
                     <td class="round">

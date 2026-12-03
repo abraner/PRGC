@@ -12,6 +12,7 @@ from scorecard.models import (
     Player, Squad, WomensLeagueRoundScore,
 )
 from scorecard.views import (
+    _member_last_first_name,
     _member_last_name_key,
     adjust_9_team_chicago_quota_for_player,
     adjust_18_chicago_quota_for_player,
@@ -1010,6 +1011,36 @@ class MemberListOrderTests(TestCase):
         ]
         ordered = [player.name for player in sorted(players, key=_member_last_name_key)]
         self.assertEqual(ordered, ['Zoe Adams', 'Ann', 'Bob Smith', 'Cara Smith'])
+        self.assertEqual(
+            [_member_last_first_name(player) for player in sorted(players, key=_member_last_name_key)],
+            ['Adams, Zoe', 'Ann', 'Smith, Bob', 'Smith, Cara'],
+        )
+
+
+class HandicapSheetNameOrderTests(TestCase):
+    def test_both_handicap_sheets_print_last_name_then_first_name(self):
+        staff = User.objects.create_user('staff', password='pw', is_staff=True)
+        played_on = timezone.now()
+        for name, gross in (
+            ('Zoe Adams', 80),
+            ('Ann', 82),
+            ('Cara Smith', 84),
+            ('Bob Smith', 86),
+        ):
+            player = Player.objects.create(name=name)
+            MensLeagueRoundScore.objects.create(player=player, gross_score=gross, played_on=played_on)
+            WomensLeagueRoundScore.objects.create(player=player, gross_score=gross, played_on=played_on)
+
+        self.client.force_login(staff)
+        expected = ['Adams, Zoe', 'Ann', 'Smith, Bob', 'Smith, Cara']
+        for url in ('/admin-dashboard/print-mens-handicap/', '/admin-dashboard/print-ladies-handicap/'):
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200)
+            html = response.content.decode()
+            positions = [html.index(name) for name in expected]
+            self.assertEqual(positions, sorted(positions))
+            self.assertNotContains(response, 'Zoe Adams')
+            self.assertNotContains(response, 'Bob Smith')
 
 
 class AllMembersScorekeeperTests(TestCase):

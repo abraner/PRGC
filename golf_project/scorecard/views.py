@@ -990,12 +990,26 @@ def register_view(request):
     return render(request, 'scorecard/register_player.html', {'form': form})
 
 
+def _member_name_parts(player):
+    """Split a stored 'First Last' name. A single name is the last name."""
+    parts = (player.name or '').strip().split(' ', 1)
+    if len(parts) == 2 and parts[1]:
+        return parts[1], parts[0]
+    return (parts[0] if parts else ''), ''
+
+
 def _member_last_name_key(player):
     """Sort key for a 'First Last' name. A single name sorts as the last name."""
-    parts = (player.name or '').strip().split(' ', 1)
-    if len(parts) == 2:
-        return (parts[1].casefold(), parts[0].casefold())
-    return ((parts[0] if parts else '').casefold(), '')
+    last_name, first_name = _member_name_parts(player)
+    return (last_name.casefold(), first_name.casefold())
+
+
+def _member_last_first_name(player):
+    """Print a stored 'First Last' name as 'Last, First'."""
+    last_name, first_name = _member_name_parts(player)
+    if first_name:
+        return f"{last_name}, {first_name}"
+    return last_name
 
 
 def view_all_members(request):
@@ -1025,6 +1039,7 @@ def _league_handicap_printout(request, league):
         key=_member_last_name_key,
     )
     for player in players:
+        player.print_name = _member_last_first_name(player)
         recent = list(getattr(player, scores_attr).all())[:5]
         padded = recent + [None] * (5 - len(recent))
         player.print_rounds = list(reversed(padded))
