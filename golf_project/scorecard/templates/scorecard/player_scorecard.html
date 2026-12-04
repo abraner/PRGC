@@ -42,7 +42,7 @@
     <p style="margin:0 0 5px 0;">Par {{ current_hole.par }} | Handicap Index: {{ current_hole.handicap_index }}</p>
     <small>{{ squad.course_name }}</small>
     {% if enter_chicago_points %}
-    <p style="margin:8px 0 0 0; font-size:12px; font-weight:600;">Enter points: 8 eagle+ · 4 birdie · 2 par · 1 bogey · 0 double+</p>
+    <p style="margin:8px 0 0 0; font-size:12px; font-weight:600;">Enter points: 6 eagle+ · 4 birdie · 2 par · 1 bogey · 0 double+</p>
     {% endif %}
     {% if not is_scorecard_editable and not is_ind_chicago %}
     <p style="margin:8px 0 0 0; font-size:13px; font-weight:700; color:#c62828; -webkit-text-stroke: 1px #000; paint-order: stroke fill;">View only. The scorekeeper enters the scores.</p>
@@ -91,7 +91,7 @@
                     <option value="1" {% if item.score.strokes == 1 %}selected{% endif %}>1</option>
                     <option value="2" {% if item.score.strokes == 2 %}selected{% endif %}>2</option>
                     <option value="4" {% if item.score.strokes == 4 %}selected{% endif %}>4</option>
-                    <option value="8" {% if item.score.strokes == 8 %}selected{% endif %}>8</option>
+                    <option value="6" {% if item.score.strokes == 6 or item.score.strokes == 8 %}selected{% endif %}>6</option>
                     {% else %}
                     <option value="0" {% if item.score.strokes == 0 %}selected{% endif %}>0</option>
                     <option value="1" {% if item.score.strokes == 1 %}selected{% endif %}>1</option>
@@ -265,7 +265,7 @@ document.addEventListener("DOMContentLoaded", function() {
 
         if (strokeInput.value !== "" && !isNaN(grossStrokes)) {
             if (isChicagoGame) {
-                // The dropdown is the points for this hole (0, 1, 2, 4, or 8).
+                // The dropdown is the points for this hole (0, 1, 2, 4, or 6).
                 var currentHolePoints = grossStrokes;
                 var totalPointsEarned = priorPoints + currentHolePoints;
                 var netQuotaValue = totalPointsEarned - quotaTarget;

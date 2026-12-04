@@ -98,7 +98,7 @@
             {% endif %}
         </small>
         {% if not is_scramble_game %}
-        <p style="margin:8px 0 0 0; font-size:12px; font-weight:600; text-transform:none; letter-spacing:0;">Enter points: 8 eagle+ · 4 birdie · 2 par · 1 bogey · 0 double+</p>
+        <p style="margin:8px 0 0 0; font-size:12px; font-weight:600; text-transform:none; letter-spacing:0;">Enter points: 6 eagle+ · 4 birdie · 2 par · 1 bogey · 0 double+</p>
         {% endif %}
 
         {% if is_scramble_game %}
@@ -223,7 +223,7 @@
                             <option value="1" {% if item.score.strokes == 1 %}selected{% endif %}>1</option>
                             <option value="2" {% if item.score.strokes == 2 %}selected{% endif %}>2</option>
                             <option value="4" {% if item.score.strokes == 4 %}selected{% endif %}>4</option>
-                            <option value="8" {% if item.score.strokes == 8 %}selected{% endif %}>8</option>
+                            <option value="6" {% if item.score.strokes == 6 or item.score.strokes == 8 %}selected{% endif %}>6</option>
                             {% endif %}
                         </select>
                     </div>

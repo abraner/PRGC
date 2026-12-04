@@ -21,7 +21,7 @@ from collections import defaultdict
 
 
 # Direct Chicago entry. net_value=1 means gross_value is these points, including 0.
-CHICAGO_POINT_CHOICES = (0, 1, 2, 4, 8)
+CHICAGO_POINT_CHOICES = (0, 1, 2, 4, 6)
 CHICAGO_POINTS_FORMATS = (
     '18_IND_CHICAGO', 'chicago_points_18',
     '9_TEAM_CHICAGO', 'team_chicago_points_9',
@@ -43,10 +43,10 @@ def is_mens_league_format(game_format):
 
 
 def points_from_gross_versus_par(gross_value, par):
-    """Older Chicago cards stored strokes. Eagle+ 8, birdie 4, par 2, bogey 1, else 0."""
+    """Older Chicago cards stored strokes. Eagle+ 6, birdie 4, par 2, bogey 1, else 0."""
     relation_to_par = int(gross_value) - int(par or 4)
     if relation_to_par <= -2:
-        return 8
+        return 6
     if relation_to_par == -1:
         return 4
     if relation_to_par == 0:
@@ -2420,7 +2420,7 @@ def save_stroke_api(request):
                 return JsonResponse({'status': 'error', 'message': 'Invalid points'}, status=400)
             if points not in CHICAGO_POINT_CHOICES:
                 return JsonResponse(
-                    {'status': 'error', 'message': 'Points must be 0, 1, 2, 4, or 8'},
+                    {'status': 'error', 'message': 'Points must be 0, 1, 2, 4, or 6'},
                     status=400,
                 )
             hole_score, _created = HoleScore.objects.get_or_create(

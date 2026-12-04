@@ -21,10 +21,12 @@ from scorecard.views import (
     apply_mens_handicap_updates,
     apply_womens_handicap_updates,
     chicago_quota_step,
+    CHICAGO_POINT_CHOICES,
     compute_round_skins,
     game_place_payouts,
     mens_league_handicap_from_scores,
     mens_league_place_payouts,
+    points_from_gross_versus_par,
     womens_league_handicap_from_scores,
 )
 
@@ -396,6 +398,8 @@ class ChicagoQuotaStepTests(TestCase):
         self.assertEqual(row['net_score'], '10 Pts')
 
     def test_scorecard_save_stores_points_for_chicago_and_strokes_otherwise(self):
+        staff = User.objects.create_user('jan-keeper', password='pw', is_staff=True)
+        self.client.force_login(staff)
         player = Player.objects.create(name='Jan')
         hole = Hole.objects.create(hole_number=1, par=4)
         chicago = GolfRound.objects.create(game_format='18_IND_CHICAGO', is_active=True)
@@ -455,6 +459,44 @@ class ChicagoQuotaStepTests(TestCase):
         self.assertEqual(stroke_saved.status_code, 200)
         stroke_row = HoleScore.objects.get(round=stroke_round, player=player, hole=hole)
         self.assertEqual((stroke_row.gross_value, stroke_row.net_value), (5, 0))
+
+    def test_eagle_is_six_points_for_team_and_eighteen_hole_chicago(self):
+        self.assertEqual(points_from_gross_versus_par(2, 4), 6)
+        self.assertEqual(CHICAGO_POINT_CHOICES, (0, 1, 2, 4, 6))
+        staff = User.objects.create_user('points', password='pw', is_staff=True)
+        self.client.force_login(staff)
+        player = Player.objects.create(name='Eve')
+        hole = Hole.objects.create(hole_number=1, par=4)
+        for fmt in ('18_IND_CHICAGO', '9_TEAM_CHICAGO'):
+            active = GolfRound.objects.create(game_format=fmt, is_active=True)
+            accepted = self.client.post(
+                '/scorecard/save-stroke-api/',
+                data=json.dumps({
+                    'player_id': player.id,
+                    'hole_id': hole.id,
+                    'round_id': active.id,
+                    'gross_value': 6,
+                }),
+                content_type='application/json',
+            )
+            self.assertEqual(accepted.status_code, 200, fmt)
+            row = HoleScore.objects.get(round=active, player=player, hole=hole)
+            self.assertEqual((row.gross_value, row.net_value), (6, 1))
+            rejected = self.client.post(
+                '/scorecard/save-stroke-api/',
+                data=json.dumps({
+                    'player_id': player.id,
+                    'hole_id': hole.id,
+                    'round_id': active.id,
+                    'gross_value': 8,
+                }),
+                content_type='application/json',
+            )
+            self.assertEqual(rejected.status_code, 400, fmt)
+            row.refresh_from_db()
+            self.assertEqual(row.gross_value, 6)
+            active.is_active = False
+            active.save(update_fields=['is_active'])
 
 
 class PlayerTableRatingTests(TestCase):
